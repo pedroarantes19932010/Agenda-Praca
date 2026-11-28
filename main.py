@@ -16,12 +16,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from abuse_protection import AbuseProtection
 from production_security import production_mode, SecurityHeaders
+from pilot_access import PilotAccess, validate_pilot_password
 
 ROOT=Path(__file__).resolve().parent
 URL=os.getenv('DATABASE_URL',f'sqlite:///{ROOT / "agenda.db"}')
 if URL.startswith('postgres://'): URL=URL.replace('postgres://','postgresql+psycopg://',1)
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
 PRODUCTION=production_mode(os.getenv('APP_ENV','development'),URL,os.getenv('COOKIE_SECURE','0'))
+PILOT_PASSWORD=validate_pilot_password(PRODUCTION,os.getenv('PILOT_ACCESS_PASSWORD',''))
 engine=create_engine(URL,connect_args={'check_same_thread':False} if URL.startswith('sqlite') else {},pool_pre_ping=True)
 ph=PasswordHasher(); COOKIE='praca_session'; TTL=7*86400
 SUPA_URL=os.getenv('SUPABASE_URL','').rstrip('/'); SUPA_KEY=os.getenv('SUPABASE_ANON_KEY',''); SUPA=bool(SUPA_URL and SUPA_KEY)
@@ -58,7 +60,11 @@ async def lifespan(app):
     init(); yield
 app=FastAPI(title='Agenda da Praça', lifespan=lifespan, docs_url=None if PRODUCTION else '/docs', redoc_url=None if PRODUCTION else '/redoc', openapi_url=None if PRODUCTION else '/openapi.json')
 app.add_middleware(AbuseProtection)
+if PRODUCTION:
+    app.add_middleware(PilotAccess,password=PILOT_PASSWORD)
 app.add_middleware(SecurityHeaders,production=PRODUCTION)
+@app.get('/healthz',include_in_schema=False)
+def healthz(): return {'status':'ok'}
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
 @app.get('/',include_in_schema=False)
 def home(): return FileResponse(ROOT/'static/index.html')
