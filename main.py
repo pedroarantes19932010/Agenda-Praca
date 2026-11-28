@@ -231,3 +231,22 @@ def analytics(req:WebRequest,db:Session=DB):
     for a in db.scalars(select(Activity).order_by(Activity.id)):
         es=db.scalars(select(Entry).where(Entry.kind=='interest',Entry.activity_id==a.id)).all();w.writerow([a.id,a.data['category'],a.data.get('capacity'),*[sum(e.status==s for e in es) for s in ['pending','approved','rejected']]])
     return Response('\ufeff'+buf.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':'attachment; filename=indicadores.csv','Cache-Control':'no-store'})
+
+# Dataset fictício separado: nunca grava inscrições nem altera capacidades reais.
+@app.get('/api/admin/analytics-demo.csv')
+def analytics_demo(req:WebRequest,db:Session=DB):
+    admin(req,db)
+    rows = [
+        (1,'cultura',24,7,18,3),
+        (2,'animais',18,5,12,2),
+        (3,'esporte',30,10,24,4),
+        (4,'bem-estar',25,6,17,2),
+        (5,'bem-estar',32,12,27,5),
+        (6,'bem-estar',20,4,15,1),
+        (7,'feira',None,9,31,2),
+    ]
+    buf=io.StringIO()
+    w=csv.writer(buf)
+    w.writerow(['atividade_id','categoria','capacidade','interesses_pendentes','interesses_aprovados','interesses_recusados','origem'])
+    w.writerows([*row,'SIMULADO'] for row in rows)
+    return Response('\ufeff'+buf.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':'attachment; filename=indicadores_demonstracao.csv','Cache-Control':'no-store'})
