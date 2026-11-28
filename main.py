@@ -14,6 +14,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
 from sqlalchemy.exc import IntegrityError
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
+from abuse_protection import AbuseProtection
 
 ROOT=Path(__file__).resolve().parent
 URL=os.getenv('DATABASE_URL',f'sqlite:///{ROOT / "agenda.db"}')
@@ -54,6 +55,7 @@ def init():
 async def lifespan(app):
     init(); yield
 app=FastAPI(title='Agenda da Praça', lifespan=lifespan)
+app.add_middleware(AbuseProtection)
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
 @app.get('/',include_in_schema=False)
 def home(): return FileResponse(ROOT/'static/index.html')
