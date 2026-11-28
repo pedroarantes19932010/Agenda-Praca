@@ -15,11 +15,13 @@ from sqlalchemy.exc import IntegrityError
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from abuse_protection import AbuseProtection
+from production_security import production_mode, SecurityHeaders
 
 ROOT=Path(__file__).resolve().parent
 URL=os.getenv('DATABASE_URL',f'sqlite:///{ROOT / "agenda.db"}')
 if URL.startswith('postgres://'): URL=URL.replace('postgres://','postgresql+psycopg://',1)
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
+PRODUCTION=production_mode(os.getenv('APP_ENV','development'),URL,os.getenv('COOKIE_SECURE','0'))
 engine=create_engine(URL,connect_args={'check_same_thread':False} if URL.startswith('sqlite') else {},pool_pre_ping=True)
 ph=PasswordHasher(); COOKIE='praca_session'; TTL=7*86400
 SUPA_URL=os.getenv('SUPABASE_URL','').rstrip('/'); SUPA_KEY=os.getenv('SUPABASE_ANON_KEY',''); SUPA=bool(SUPA_URL and SUPA_KEY)
@@ -54,8 +56,9 @@ def init():
 @asynccontextmanager
 async def lifespan(app):
     init(); yield
-app=FastAPI(title='Agenda da Praça', lifespan=lifespan)
+app=FastAPI(title='Agenda da Praça', lifespan=lifespan, docs_url=None if PRODUCTION else '/docs', redoc_url=None if PRODUCTION else '/redoc', openapi_url=None if PRODUCTION else '/openapi.json')
 app.add_middleware(AbuseProtection)
+app.add_middleware(SecurityHeaders,production=PRODUCTION)
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
 @app.get('/',include_in_schema=False)
 def home(): return FileResponse(ROOT/'static/index.html')
@@ -132,7 +135,7 @@ def me(req:WebRequest,db:Session=DB):
 def logout(req:WebRequest,res:Response,db:Session=DB):
     tok=req.cookies.get(COOKIE)
     if tok:db.execute(delete(SessionToken).where(SessionToken.token==digest(tok)));db.commit()
-    res.delete_cookie(COOKIE,path='/');return {'ok':True}
+    res.delete_cookie(COOKIE,path='/',httponly=True,samesite='strict',secure=os.getenv('COOKIE_SECURE','0')=='1');return {'ok':True}
 class ActivityIn(BaseModel):
     title:str=Field(min_length=2,max_length=120); category:str; label:str=Field(max_length=50);icon:str=Field(max_length=12)
     contact:str=Field(max_length=240);phone:str=Field(pattern=r'^\d{10,11}$');whatsapp:bool=False
