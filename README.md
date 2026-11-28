@@ -80,3 +80,9 @@ Crie um repositório (preferencialmente privado até revisar os dados e as image
 - Implementar proteção contra abuso, limitação de requisições, recuperação de conta, encerramento de sessões e auditoria de ações administrativas antes de exposição pública. Revisar segurança e testar a concorrência de inscrições em PostgreSQL. Não use a versão de desenvolvimento diretamente na internet.
 - Definir capacidades e pontos exatos com responsáveis. A API armazena a localização textual, não coordenadas não verificadas.
 - As sugestões são vistas no painel, não enviadas por e-mail automaticamente. Contatos dos moradores ficam restritos à gestão; nome do autor é exibido quando a publicação é aprovada.
+
+## Limites de requisições (proteção inicial contra abuso)
+
+A API limita requisições POST por endereço IP: login e sessão externa (10/minuto por rota), cadastro (5/10 minutos), sugestões e mural (5/minuto por rota), comentários e inscrições (10/minuto por grupo de rotas). Exceder o limite retorna HTTP 429 com Retry-After. As consultas GET não são limitadas por este componente.
+
+Os contadores ficam na memória de cada processo, não contêm senhas ou e-mails, são limitados a 10 mil chaves e são reiniciados com o servidor. Use inicialmente um único worker; para múltiplos workers ou instâncias, adote um limitador compartilhado e proteção de borda. Configure os proxies confiáveis do Uvicorn de acordo com a hospedagem, nunca aceite cabeçalhos encaminhados de clientes arbitrários. IPs compartilhados podem dividir os limites. Isso não impede ataques distribuídos nem substitui confirmação de e-mail, recuperação de conta, CAPTCHA quando necessário e monitoramento. Ajuste os limites após observar uso legítimo.
