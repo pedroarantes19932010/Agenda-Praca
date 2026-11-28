@@ -1,0 +1,11 @@
+Interesses totais = SUM(Indicadores[interesses_pendentes]) + SUM(Indicadores[interesses_aprovados]) + SUM(Indicadores[interesses_recusados])
+
+Aprovados = SUM(Indicadores[interesses_aprovados])
+
+Pendentes = SUM(Indicadores[interesses_pendentes])
+
+Recusados = SUM(Indicadores[interesses_recusados])
+
+Taxa de aprovação = DIVIDE([Aprovados], [Aprovados] + [Recusados])
+
+Ocupação das capacidades informadas = DIVIDE(CALCULATE([Aprovados], FILTER(Indicadores, NOT ISBLANK(Indicadores[capacidade]))), SUM(Indicadores[capacidade]))
