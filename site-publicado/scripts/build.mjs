@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderWorker } from "./render-worker.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const readText = (relative) => readFile(path.join(root, relative), "utf8");
@@ -22,12 +23,7 @@ for (const filename of (await readdir(path.join(root, "static/img"))).filter((na
   };
 }
 const runtime = await readText("worker/runtime.js");
-if (!runtime.includes("__ASSETS__") || !runtime.includes("__SEED__")) {
-  throw new Error("Worker template is missing an asset placeholder.");
-}
-const output = runtime
-  .replace("__ASSETS__", JSON.stringify(staticAssets))
-  .replace("__SEED__", JSON.stringify(seed));
+const output = renderWorker(runtime, staticAssets, seed);
 const dist = path.join(root, "dist");
 await mkdir(path.join(dist, "server"), { recursive: true });
 await mkdir(path.join(dist, ".openai"), { recursive: true });
