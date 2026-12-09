@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request as WebRequest, Response, Dep
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import create_engine, String, Integer, JSON, Boolean, select, UniqueConstraint, delete, text
+from sqlalchemy import create_engine, String, Integer, JSON, Boolean, select, UniqueConstraint, delete, text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
 from sqlalchemy.exc import IntegrityError
 from argon2 import PasswordHasher
@@ -154,13 +154,44 @@ class ActivityIn(BaseModel):
         if self.image and not re.fullmatch(r'/static/img/foto-\d+\.webp',self.image):raise ValueError('Imagem inválida')
         return self
 
-def activity_view(a,db):
-    data=a.data.copy(); cap=data.get('capacity'); n=len(db.scalars(select(Entry.id).where(Entry.kind=='interest',Entry.activity_id==a.id,Entry.status=='approved')).all())
-    return {'id':a.id,**data,'available':max(0,cap-n) if cap is not None else None}
+def interest_counts(db, *, activity_id=None, status=None):
+    stmt = (
+        select(Entry.activity_id, Entry.status, func.count())
+        .where(Entry.kind == 'interest')
+        .group_by(Entry.activity_id, Entry.status)
+    )
+    if activity_id is not None:
+        stmt = stmt.where(Entry.activity_id == activity_id)
+    if status is not None:
+        stmt = stmt.where(Entry.status == status)
+    return {(aid, state): count for aid, state, count in db.execute(stmt)}
+
+def activity_view(a, db, counts=None):
+    data = a.data.copy()
+    capacity = data.get('capacity')
+    available = None
+    if capacity is not None:
+        if counts is None:
+            counts = interest_counts(db, activity_id=a.id, status='approved')
+        available = max(0, capacity - counts.get((a.id, 'approved'), 0))
+    return {'id': a.id, **data, 'available': available}
+
+def activity_list(db, *, include_inactive=False):
+    counts = interest_counts(db, status='approved')
+    return [
+        activity_view(activity, db, counts)
+        for activity in db.scalars(select(Activity).order_by(Activity.id))
+        if include_inactive or activity.data.get('active')
+    ]
+
 @app.get('/api/activities')
-def activities(db:Session=DB):return [activity_view(a,db) for a in db.scalars(select(Activity).order_by(Activity.id)) if a.data.get('active')]
+def activities(db:Session=DB):
+    return activity_list(db)
+
 @app.get('/api/admin/activities')
-def all_activities(req:WebRequest,db:Session=DB):admin(req,db);return [activity_view(a,db) for a in db.scalars(select(Activity).order_by(Activity.id))]
+def all_activities(req:WebRequest,db:Session=DB):
+    admin(req,db)
+    return activity_list(db, include_inactive=True)
 @app.post('/api/admin/activities')
 def create_activity(p:ActivityIn,req:WebRequest,db:Session=DB):
     admin(req,db);a=Activity(data=p.model_dump());db.add(a);db.commit();return activity_view(a,db)
@@ -228,8 +259,14 @@ def decide(eid:int,p:Decision,req:WebRequest,db:Session=DB):
 @app.get('/api/admin/analytics.csv')
 def analytics(req:WebRequest,db:Session=DB):
     admin(req,db);buf=io.StringIO();w=csv.writer(buf);w.writerow(['atividade_id','categoria','capacidade','interesses_pendentes','interesses_aprovados','interesses_recusados'])
+    counts = interest_counts(db)
     for a in db.scalars(select(Activity).order_by(Activity.id)):
-        es=db.scalars(select(Entry).where(Entry.kind=='interest',Entry.activity_id==a.id)).all();w.writerow([a.id,a.data['category'],a.data.get('capacity'),*[sum(e.status==s for e in es) for s in ['pending','approved','rejected']]])
+        w.writerow([
+            a.id,
+            a.data['category'],
+            a.data.get('capacity'),
+            *(counts.get((a.id, status), 0) for status in ('pending', 'approved', 'rejected')),
+        ])
     return Response('\ufeff'+buf.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':'attachment; filename=indicadores.csv','Cache-Control':'no-store'})
 
 # Dataset fictício separado: nunca grava inscrições nem altera capacidades reais.
