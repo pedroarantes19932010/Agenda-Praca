@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderWorker } from "./render-worker.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const template = "const assets = __ASSETS__; const seed = __SEED__;";
+const literal = ["const workerPath =", "$" + "'", "$" + String.fromCharCode(96), "$", "__SEED__", "__ASSETS__"].join(" ");
+const exampleAssets = { "/": { body: literal } };
+const exampleSeed = [{ title: literal }];
+assert.equal(
+  renderWorker(template, exampleAssets, exampleSeed),
+  "const assets = " + JSON.stringify(exampleAssets) + "; const seed = " + JSON.stringify(exampleSeed) + ";",
+);
+assert.throws(() => renderWorker("__ASSETS__", {}, []), /Missing Worker placeholder/);
+assert.throws(() => renderWorker("__ASSETS__ __SEED__ __SEED__", {}, []), /Duplicate Worker placeholder/);
+
 const workerPath = resolve(root, "dist/server/index.js");
 const manifestPath = resolve(root, "dist/.openai/hosting.json");
 const source = await readFile(workerPath, "utf8");
@@ -28,7 +40,14 @@ const mockDB = {
 const env = { DB: mockDB };
 const home = await worker.fetch(new Request("https://agenda.test/"), env, {});
 assert.equal(home.status, 200);
-assert.match(await home.text(), /Praça Edmundo Bittencourt/);
+const page = await home.text();
+assert.match(page, /Praça Edmundo Bittencourt/);
+assert.equal(page, await readFile(resolve(root, "static/index.html"), "utf8"));
+for (const filename of ["site.css", "site.js"]) {
+  const resource = await worker.fetch(new Request("https://agenda.test/static/" + filename), env, {});
+  assert.equal(resource.status, 200);
+  assert.equal(await resource.text(), await readFile(resolve(root, "static", filename), "utf8"));
+}
 const activities = await worker.fetch(new Request("https://agenda.test/api/activities"), env, {});
 const rows = await activities.json();
 assert.equal(rows.length, 7);
